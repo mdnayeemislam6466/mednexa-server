@@ -51,23 +51,23 @@ const reviews = [
   await Department.insertMany(departments.map(([name, icon, description]) => ({ name, icon, description, slug: name.toLowerCase().replace(/[^a-z0-9]+/g, '-') })));
 
   const hash = (p) => bcrypt.hashSync(p, 10);
-  await User.create({ name: 'MEDNEXA Admin', email: 'admin@caresync.com', password: hash('Admin@1234'), role: 'admin', image: avatar(1) });
+  await User.create({ name: 'MEDNEXA Admin', email: 'admin@mednexa.com', password: hash('Admin@1234'), role: 'admin', image: avatar(1) });
   const patients = await User.create([
-    { name: 'Rahim Uddin', email: 'patient@caresync.com', password: hash('Patient@1234'), role: 'user', image: avatar(2), phone: '01711000001' },
-    { name: 'Sadia Islam', email: 'sadia@caresync.com', password: hash('Patient@1234'), role: 'user', image: avatar(3), phone: '01711000002' },
-    { name: 'Tanvir Alam', email: 'tanvir@caresync.com', password: hash('Patient@1234'), role: 'user', image: avatar(4), phone: '01711000003' },
+    { name: 'Rahim Uddin', email: 'patient@mednexa.com', password: hash('Patient@1234'), role: 'user', image: avatar(2), phone: '01711000001' },
+    { name: 'Sadia Islam', email: 'sadia@mednexa.com', password: hash('Patient@1234'), role: 'user', image: avatar(3), phone: '01711000002' },
+    { name: 'Tanvir Alam', email: 'tanvir@mednexa.com', password: hash('Patient@1234'), role: 'user', image: avatar(4), phone: '01711000003' },
   ]);
   const docs = await User.create(
     doctors.map(([name, specialty, experience, fee, location, clinic, bio], i) => ({
       name, specialty, experience, fee, location, clinic, bio,
-      email: i === 0 ? 'doctor@caresync.com' : `${name.toLowerCase().replace(/[^a-z]+/g, '.').replace(/^\.|\.$/g, '')}@caresync.com`,
+      email: i === 0 ? 'doctor@mednexa.com' : `${name.toLowerCase().replace(/[^a-z]+/g, '.').replace(/^\.|\.$/g, '')}@mednexa.com`,
       password: hash('Doctor@1234'), role: 'operator', image: avatar(i + 5),
       licenseNo: `BMDC-A-${10240 + i * 37}`, verification: 'approved', verified: true,
     }))
   );
   // one pending doctor for the admin verification queue
   await User.create({
-    name: 'Dr. Kamal Hasan', email: 'kamal.pending@caresync.com', password: hash('Doctor@1234'), role: 'operator',
+    name: 'Dr. Kamal Hasan', email: 'kamal.pending@mednexa.com', password: hash('Doctor@1234'), role: 'operator',
     specialty: 'Neurology', experience: 6, fee: 1400, location: 'Dhaka', clinic: 'Brainwave Clinic', licenseNo: 'BMDC-A-55871',
     licenseDoc: 'https://example.com/license-kamal-hasan.pdf', bio: 'Neurologist applying to join MEDNEXA.', verification: 'pending', image: avatar(30),
   });
@@ -113,7 +113,7 @@ const reviews = [
     await d.save();
   }
 
-  console.log('Seed complete.\n  Admin:    admin@caresync.com / Admin@1234\n  Doctor:   doctor@caresync.com / Doctor@1234\n  Patient:  patient@caresync.com / Patient@1234');
+  console.log('Seed complete.\n  Admin:    admin@mednexa.com / Admin@1234\n  Doctor:   doctor@mednexa.com / Doctor@1234\n  Patient:  patient@mednexa.com / Patient@1234');
   process.exit(0);
 })().catch((e) => {
   console.error(e);

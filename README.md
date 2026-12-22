@@ -10,9 +10,9 @@ REST API for **MEDNEXA**, a role-based telehealth and specialist booking platfor
 
 | Role | Email | Password |
 | --- | --- | --- |
-| Admin | admin@caresync.com | Admin@1234 |
-| Doctor / Operator | doctor@caresync.com | Doctor@1234 |
-| Patient | patient@caresync.com | Patient@1234 |
+| Admin | admin@mednexa.com | Admin@1234 |
+| Doctor / Operator | doctor@mednexa.com | Doctor@1234 |
+| Patient | patient@mednexa.com | Patient@1234 |
 
 ## Tech stack
 
