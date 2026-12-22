@@ -10,6 +10,11 @@ module.exports = async function connectDB() {
     mongoose.set('strictQuery', true);
     cached.promise = mongoose.connect(process.env.MONGODB_URI, { serverSelectionTimeoutMS: 10000 });
   }
-  cached.conn = await cached.promise;
+  try {
+    cached.conn = await cached.promise;
+  } catch (e) {
+    cached.promise = null; // allow the next request to retry
+    throw e;
+  }
   return cached.conn;
 };
