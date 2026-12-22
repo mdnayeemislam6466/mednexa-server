@@ -7,7 +7,7 @@ module.exports = model(
       appointment: { type: Schema.Types.ObjectId, ref: 'Appointment', required: true },
       patient: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
       doctor: { type: Schema.Types.ObjectId, ref: 'User', required: true },
-      amount: { type: Number, required: true },
+      amount: { type: Number, required: true, min: 0, validate: Number.isFinite },
       currency: { type: String, default: 'BDT' },
       transactionId: { type: String, required: true, unique: true },
       bookingRef: String,

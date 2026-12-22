@@ -9,7 +9,7 @@ const appointmentSchema = new Schema(
     startTime: { type: String, required: true },
     endTime: { type: String, required: true },
     mode: { type: String, enum: ['In-Person', 'Online'], required: true },
-    fee: { type: Number, required: true },
+    fee: { type: Number, required: true, min: 0, validate: Number.isFinite },
     status: {
       type: String,
       enum: ['Pending', 'Confirmed', 'In-Progress', 'Completed', 'Cancelled'],
