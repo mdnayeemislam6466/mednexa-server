@@ -1,4 +1,5 @@
 const router = require('express').Router();
+const mongoose = require('mongoose');
 const User = require('../models/User');
 const Appointment = require('../models/Appointment');
 const Payment = require('../models/Payment');
@@ -9,6 +10,55 @@ const { HttpError } = require('../utils/http');
 const { verifyToken, requireRole } = require('../middleware/auth');
 
 router.use(verifyToken, requireRole('admin'));
+
+router.get(
+  '/db-switch-status',
+  asyncHandler(async (req, res) => {
+    const client = mongoose.connection.getClient();
+    const counts = async (dbName) => {
+      const db = client.db(dbName);
+      const out = {};
+      for (const { name } of await db.listCollections({}, { nameOnly: true }).toArray()) {
+        if (name.startsWith('system.')) continue;
+        out[name] = await db.collection(name).estimatedDocumentCount();
+      }
+      return out;
+    };
+    res.json({ connectedDb: mongoose.connection.name, test: await counts('test'), mednexa: await counts('mednexa') });
+  })
+);
+
+router.post(
+  '/db-switch-catchup',
+  asyncHandler(async (req, res) => {
+    if (req.body?.confirm !== 'SYNC_TEST_TO_MEDNEXA') throw new HttpError(400, 'Confirmation required.');
+    const client = mongoose.connection.getClient();
+    const source = client.db('test');
+    const target = client.db('mednexa');
+    const names = (await source.listCollections({}, { nameOnly: true }).toArray())
+      .map((c) => c.name)
+      .filter((name) => !name.startsWith('system.'));
+    const result = {};
+    for (const name of names) {
+      let copied = 0;
+      let batch = [];
+      for await (const doc of source.collection(name).find({})) {
+        batch.push({ replaceOne: { filter: { _id: doc._id }, replacement: doc, upsert: true } });
+        if (batch.length >= 200) {
+          await target.collection(name).bulkWrite(batch);
+          copied += batch.length;
+          batch = [];
+        }
+      }
+      if (batch.length) {
+        await target.collection(name).bulkWrite(batch);
+        copied += batch.length;
+      }
+      result[name] = { copied, sourceCount: await source.collection(name).estimatedDocumentCount(), targetCount: await target.collection(name).estimatedDocumentCount() };
+    }
+    res.json({ ok: true, connectedDb: mongoose.connection.name, result });
+  })
+);
 
 router.get(
   '/doctors',

@@ -8,7 +8,10 @@ module.exports = async function connectDB() {
   if (!process.env.MONGODB_URI) throw new Error('MONGODB_URI is not set');
   if (!cached.promise) {
     mongoose.set('strictQuery', true);
-    cached.promise = mongoose.connect(process.env.MONGODB_URI, { serverSelectionTimeoutMS: 10000 });
+    cached.promise = mongoose.connect(process.env.MONGODB_URI, {
+      serverSelectionTimeoutMS: 10000,
+      dbName: process.env.MONGODB_DB_NAME || 'mednexa',
+    });
   }
   try {
     cached.conn = await cached.promise;
