@@ -51,6 +51,7 @@ router.post(
     const client = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
     const ticket = await client.verifyIdToken({ idToken: req.body.credential, audience: process.env.GOOGLE_CLIENT_ID });
     const p = ticket.getPayload();
+    if (!p?.email || p.email_verified !== true) throw new HttpError(401, 'Google account email must be verified.');
     let user = await User.findOne({ email: p.email.toLowerCase() });
     if (!user) user = await User.create({ name: p.name, email: p.email, image: p.picture || '', authProvider: 'google', role: 'user' });
     if (user.status === 'suspended') throw new HttpError(403, 'This account has been suspended.');
