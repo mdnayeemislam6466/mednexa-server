@@ -1,4 +1,6 @@
-require('dotenv').config();
+const fs = require('node:fs');
+const envFile = fs.existsSync('.env.development.local') ? '.env.development.local' : '.env';
+require('dotenv').config({ path: envFile });
 const app = require('./app');
 const connectDB = require('./config/db');
 
