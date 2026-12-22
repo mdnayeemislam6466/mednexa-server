@@ -18,7 +18,9 @@ async function assertValid(body, doctorId, ignoreId) {
   if (!['In-Person', 'Online'].includes(mode)) throw new HttpError(400, 'Mode must be In-Person or Online.');
 
   // prevent overlapping slots for the same doctor on the same day
-  const sameDay = await Slot.find({ doctor: doctorId, date, ...(ignoreId && { _id: { $ne: ignoreId } }) }).lean();
+  const sameDay = await Slot.find({ doctor: doctorId, date, ...(ignoreId && { _id: { $ne: ignoreId } }) })
+    .select('startTime endTime')
+    .lean();
   const clash = sameDay.find((s) => toMin(startTime) < toMin(s.endTime) && toMin(endTime) > toMin(s.startTime));
   if (clash) throw new HttpError(409, `This overlaps with your existing slot ${clash.startTime} - ${clash.endTime}.`);
 }
