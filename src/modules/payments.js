@@ -6,8 +6,8 @@ const asyncHandler = require('../utils/asyncHandler');
 const { HttpError } = require('../utils/http');
 const { verifyToken, requireRole } = require('../middleware/auth');
 
-const CLIENT = () => (process.env.CLIENT_URL || 'http://localhost:3000').replace(/\/$/, '');
-const SERVER = () => (process.env.SERVER_URL || 'http://localhost:5000').replace(/\/$/, '');
+const CLIENT = () => (process.env.CLIENT_URL || 'https://mednexa-client.vercel.app/').replace(/\/$/, '');
+const SERVER = () => (process.env.SERVER_URL || 'https://mednexa-server.vercel.app/').replace(/\/$/, '');
 const isDemo = () => process.env.PAYMENT_MODE === 'demo';
 const gateway = () => {
   const SSLCommerzPayment = require('sslcommerz-lts');
