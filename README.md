@@ -2,17 +2,15 @@
 
 REST API for **MEDNEXA**, a role-based telehealth and specialist booking platform. Patients find verified doctors, book guaranteed slots, pay through SSLCommerz and use an AI triage assistant. Doctors manage schedules, queues, prescriptions and earnings. Admins verify doctors and audit the platform.
 
-- **Live site:** https://caresync-health.vercel.app
 - **Live API:** https://mednexa-api.vercel.app *(update after deploying)*
-- **Client repository:** add your client repo link here
+- **Client repository:** https://mednexa-client.vercel.app/
 
 ## Test credentials
 
 | Role | Email | Password |
 | --- | --- | --- |
-| Admin | admin@mednexa.com | Admin@1234 |
-| Doctor / Operator | doctor@mednexa.com | Doctor@1234 |
-| Patient | patient@mednexa.com | Patient@1234 |
+| Doctor / Operator | doctor@mednexa.com | MednexaDoctor@2026 |
+| Patient | patient@mednexa.com | MednexaPatient@2026 |
 
 ## Tech stack
 
