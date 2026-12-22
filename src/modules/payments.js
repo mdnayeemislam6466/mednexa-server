@@ -68,6 +68,7 @@ router.post(
       cus_phone: req.user.phone || '01700000000',
       value_a: String(appt._id),
     });
+    if (!result?.GatewayPageURL) console.error('SSLCommerz:', result?.status, result?.failedreason);
     if (!result?.GatewayPageURL) throw new HttpError(502, 'Could not reach the payment gateway. Please try again.');
     res.json({ url: result.GatewayPageURL });
   })
