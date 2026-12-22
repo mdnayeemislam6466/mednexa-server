@@ -5,10 +5,11 @@ if (!cached) cached = global._mongoose = { conn: null, promise: null };
 
 module.exports = async function connectDB() {
   if (cached.conn) return cached.conn;
-  if (!process.env.MONGODB_URI) throw new Error('MONGODB_URI is not set');
+  const uri = process.env.MONGODB_URI || process.env.MONGODB_ATLAS_MONGODB_URI;
+  if (!uri) throw new Error('MongoDB connection URI is not set');
   if (!cached.promise) {
     mongoose.set('strictQuery', true);
-    cached.promise = mongoose.connect(process.env.MONGODB_URI, { serverSelectionTimeoutMS: 10000 });
+    cached.promise = mongoose.connect(uri, { serverSelectionTimeoutMS: 10000 });
   }
   try {
     cached.conn = await cached.promise;
