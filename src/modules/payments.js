@@ -6,9 +6,10 @@ const asyncHandler = require('../utils/asyncHandler');
 const { HttpError } = require('../utils/http');
 const { verifyToken, requireRole } = require('../middleware/auth');
 const Stripe = require('stripe');
+const { normalizeBaseUrl } = require('../utils/url');
 
-const CLIENT = () => (process.env.CLIENT_URL || 'https://mednexa-client.vercel.app/').replace(/\/$/, '');
-const SERVER = () => (process.env.SERVER_URL || 'https://mednexa-server.vercel.app/').replace(/\/$/, '');
+const CLIENT = () => normalizeBaseUrl(process.env.CLIENT_URL, 'https://mednexa-client.vercel.app');
+const SERVER = () => normalizeBaseUrl(process.env.SERVER_URL, 'https://mednexa-server.vercel.app');
 const isDemo = () => process.env.PAYMENT_MODE === 'demo';
 const stripe = () => {
   if (!process.env.STRIPE_SECRET_KEY) throw new HttpError(500, 'Stripe is not configured.');
