@@ -1,4 +1,4 @@
-require('dotenv').config();
+require('../config/loadEnv')();
 const bcrypt = require('bcryptjs');
 const connectDB = require('../config/db');
 const User = require('../models/User');
