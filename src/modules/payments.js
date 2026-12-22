@@ -5,10 +5,26 @@ const Slot = require('../models/Slot');
 const asyncHandler = require('../utils/asyncHandler');
 const { HttpError } = require('../utils/http');
 const { verifyToken, requireRole } = require('../middleware/auth');
+const Stripe = require('stripe');
 
 const CLIENT = () => (process.env.CLIENT_URL || 'https://mednexa-client.vercel.app/').replace(/\/$/, '');
 const SERVER = () => (process.env.SERVER_URL || 'https://mednexa-server.vercel.app/').replace(/\/$/, '');
 const isDemo = () => process.env.PAYMENT_MODE === 'demo';
+const stripe = () => {
+  if (!process.env.STRIPE_SECRET_KEY) throw new HttpError(500, 'Stripe is not configured.');
+  return new Stripe(process.env.STRIPE_SECRET_KEY);
+};
+const isVerifiedPaidSession = (payment, session) => Boolean(
+  session
+    && session.id === payment.gatewaySessionId
+    && session.status === 'complete'
+    && session.payment_status === 'paid'
+    && session.client_reference_id === payment.transactionId
+    && session.metadata?.transactionId === payment.transactionId
+    && session.metadata?.appointmentId === String(payment.appointment)
+    && session.currency === 'bdt'
+    && session.amount_total === Math.round(Number(payment.amount) * 100)
+);
 const gateway = () => {
   const SSLCommerzPayment = require('sslcommerz-lts');
   return new SSLCommerzPayment(
@@ -33,44 +49,118 @@ router.post(
     });
     if (taken) throw new HttpError(409, 'Sorry, this time slot has just been booked. Please choose another slot.');
 
-    const tranId = `CS${Date.now()}${Math.floor(Math.random() * 1000)}`;
-    await Payment.create({
+    if (isDemo()) {
+      const tranId = `CS${Date.now()}${Math.floor(Math.random() * 1000)}`;
+      await Payment.create({
+        appointment: appt._id,
+        patient: req.user._id,
+        doctor: appt.doctor,
+        amount: appt.fee,
+        transactionId: tranId,
+        bookingRef: `BK-${String(appt._id).slice(-6).toUpperCase()}`,
+        gateway: 'Demo',
+      });
+      return res.json({ url: `${SERVER()}/api/payments/success?tran_id=${tranId}&demo=1`, demo: true });
+    }
+
+    const amountInMinorUnits = Math.round(Number(appt.fee) * 100);
+    if (!Number.isSafeInteger(amountInMinorUnits) || amountInMinorUnits <= 0) {
+      throw new HttpError(400, 'This appointment has an invalid payment amount.');
+    }
+
+    let payment = await Payment.findOne({
       appointment: appt._id,
       patient: req.user._id,
-      doctor: appt.doctor,
-      amount: appt.fee,
-      transactionId: tranId,
-      bookingRef: `BK-${String(appt._id).slice(-6).toUpperCase()}`,
-      gateway: isDemo() ? 'Demo' : 'SSLCommerz',
-    });
+      gateway: 'Stripe',
+      status: 'Unpaid',
+    }).sort({ createdAt: -1 });
 
-    if (isDemo()) return res.json({ url: `${SERVER()}/api/payments/success?tran_id=${tranId}&demo=1`, demo: true });
+    if (payment?.gatewaySessionId) {
+      const existingSession = await stripe().checkout.sessions.retrieve(payment.gatewaySessionId);
+      if (existingSession.status === 'open' && existingSession.url) {
+        return res.json({ url: existingSession.url });
+      }
+      if (existingSession.status === 'complete') {
+        if (isVerifiedPaidSession(payment, existingSession)) {
+          const result = await confirm(payment.transactionId, existingSession.id);
+          if (!result.ok) {
+            throw new HttpError(409, 'Payment was received but the appointment could not be confirmed. Please contact support.');
+          }
+          return res.json({
+            url: `${SERVER()}/api/payments/success?session_id=${encodeURIComponent(existingSession.id)}`,
+            recovered: true,
+          });
+        }
+        const message = existingSession.payment_status === 'unpaid'
+          ? 'Payment is still processing. Please check your appointment before trying again.'
+          : 'The completed payment could not be verified. Please contact support.';
+        throw new HttpError(409, message);
+      }
+      payment.status = 'Cancelled';
+      payment.note = 'Checkout session expired';
+      await payment.save();
+      payment = null;
+    }
 
-    if (!process.env.SSLCOMMERZ_STORE_ID) throw new HttpError(500, 'Payment gateway is not configured.');
-    const result = await gateway().init({
-      total_amount: appt.fee,
-      currency: 'BDT',
-      tran_id: tranId,
-      success_url: `${SERVER()}/api/payments/success`,
-      fail_url: `${SERVER()}/api/payments/fail`,
-      cancel_url: `${SERVER()}/api/payments/cancel`,
-      ipn_url: `${SERVER()}/api/payments/ipn`,
-      shipping_method: 'NO',
-      product_name: 'Medical consultation',
-      product_category: 'Healthcare',
-      product_profile: 'general',
-      cus_name: req.user.name,
-      cus_email: req.user.email,
-      cus_add1: 'Dhaka',
-      cus_city: 'Dhaka',
-      cus_postcode: '1200',
-      cus_country: 'Bangladesh',
-      cus_phone: req.user.phone || '01700000000',
-      value_a: String(appt._id),
-    });
-    if (!result?.GatewayPageURL) console.error('SSLCommerz:', result?.status, result?.failedreason);
-    if (!result?.GatewayPageURL) throw new HttpError(502, 'Could not reach the payment gateway. Please try again.');
-    res.json({ url: result.GatewayPageURL });
+    if (!payment) {
+      const tranId = `CS${Date.now()}${Math.floor(Math.random() * 1000)}`;
+      const filter = {
+        appointment: appt._id,
+        patient: req.user._id,
+        gateway: 'Stripe',
+        status: 'Unpaid',
+      };
+      const fields = {
+        appointment: appt._id,
+        patient: req.user._id,
+        doctor: appt.doctor,
+        amount: appt.fee,
+        transactionId: tranId,
+        bookingRef: `BK-${String(appt._id).slice(-6).toUpperCase()}`,
+        gateway: 'Stripe',
+      };
+
+      try {
+        payment = await Payment.findOneAndUpdate(
+          filter,
+          { $setOnInsert: fields },
+          { upsert: true, new: true, setDefaultsOnInsert: true }
+        );
+      } catch (error) {
+        if (error.code !== 11000) throw error;
+        payment = await Payment.findOne(filter);
+        if (!payment) throw error;
+      }
+    }
+
+    const session = await stripe().checkout.sessions.create(
+      {
+        mode: 'payment',
+        payment_method_types: ['card'],
+        line_items: [{
+          quantity: 1,
+          price_data: {
+            currency: 'bdt',
+            unit_amount: amountInMinorUnits,
+            product_data: { name: 'Medical consultation' },
+          },
+        }],
+        customer_email: req.user.email,
+        client_reference_id: payment.transactionId,
+        metadata: {
+          transactionId: payment.transactionId,
+          appointmentId: String(appt._id),
+        },
+        success_url: `${SERVER()}/api/payments/success?session_id={CHECKOUT_SESSION_ID}`,
+        cancel_url: `${SERVER()}/api/payments/cancel?tran_id=${encodeURIComponent(payment.transactionId)}`,
+      },
+      { idempotencyKey: `appointment-checkout-${payment.transactionId}` }
+    );
+
+    if (!session.url) throw new HttpError(502, 'Stripe did not return a checkout URL. Please try again.');
+    payment.gatewaySessionId = session.id;
+    await payment.save();
+    res.json({ url: session.url });
   })
 );
 
@@ -90,6 +180,14 @@ async function confirm(tranId, valId) {
   if (payment.status === 'Paid') return { ok: true, payment };
 
   const appt = await Appointment.findById(payment.appointment);
+  if (!appt) return { ok: false, reason: 'appointment_not_found' };
+  if (appt.paymentStatus === 'Paid' && appt.transactionId !== tranId) {
+    payment.status = 'Failed';
+    payment.note = 'Appointment already paid under another transaction; refund required';
+    await payment.save();
+    return { ok: false, reason: 'already_paid' };
+  }
+
   const taken = await Appointment.exists({
     _id: { $ne: appt._id }, doctor: appt.doctor, date: appt.date, startTime: appt.startTime, holdsSlot: true,
   });
@@ -126,39 +224,121 @@ const pick = (req, k) => (req.body && req.body[k]) || req.query[k];
 // ---- gateway callbacks (SSLCommerz posts, demo mode uses GET) ----
 const success = asyncHandler(async (req, res) => {
   const tranId = pick(req, 'tran_id');
-  const valId = pick(req, 'val_id');
+  const sessionId = pick(req, 'session_id');
   const demo = isDemo() && pick(req, 'demo');
-  if (!tranId) return res.redirect(`${CLIENT()}/payment/fail`);
+  if (!tranId && !sessionId) return res.redirect(`${CLIENT()}/payment/fail`);
 
+  let payment = tranId ? await Payment.findOne({ transactionId: tranId }) : null;
+  if (!payment && sessionId) payment = await Payment.findOne({ gatewaySessionId: sessionId, gateway: 'Stripe' });
+  if (!payment) return res.redirect(`${CLIENT()}/payment/fail`);
+
+  if (!demo && payment.gateway === 'Stripe') {
+    const session = sessionId ? await stripe().checkout.sessions.retrieve(sessionId) : null;
+    if (!isVerifiedPaidSession(payment, session)) {
+      return res.redirect(`${CLIENT()}/payment/fail?tran_id=${encodeURIComponent(payment.transactionId)}`);
+    }
+    const result = await confirm(payment.transactionId, session.id);
+    if (!result.ok) return res.redirect(`${CLIENT()}/payment/fail?tran_id=${encodeURIComponent(payment.transactionId)}&reason=${result.reason}`);
+    return res.redirect(`${CLIENT()}/payment/success?tran_id=${encodeURIComponent(payment.transactionId)}`);
+  }
+
+  const valId = pick(req, 'val_id');
   if (!demo) {
-    const payment = await Payment.findOne({ transactionId: tranId });
     const check = valId ? await gateway().validate({ val_id: valId }) : null;
-    const valid = payment && check && check.tran_id === tranId && ['VALID', 'VALIDATED'].includes(check.status) && Number(check.amount) >= payment.amount;
+    const valid = check && check.tran_id === payment.transactionId && ['VALID', 'VALIDATED'].includes(check.status) && Number(check.amount) >= payment.amount;
     if (!valid) {
-      await failPayment(tranId, 'Failed', 'Gateway validation failed');
-      return res.redirect(`${CLIENT()}/payment/fail?tran_id=${tranId}`);
+      await failPayment(payment.transactionId, 'Failed', 'SSLCommerz validation failed');
+      return res.redirect(`${CLIENT()}/payment/fail?tran_id=${encodeURIComponent(payment.transactionId)}`);
     }
   }
-  const result = await confirm(tranId, valId);
-  if (!result.ok) return res.redirect(`${CLIENT()}/payment/fail?tran_id=${tranId}&reason=${result.reason}`);
-  res.redirect(`${CLIENT()}/payment/success?tran_id=${tranId}`);
+  const result = await confirm(payment.transactionId, valId);
+  if (!result.ok) return res.redirect(`${CLIENT()}/payment/fail?tran_id=${encodeURIComponent(payment.transactionId)}&reason=${result.reason}`);
+  res.redirect(`${CLIENT()}/payment/success?tran_id=${encodeURIComponent(payment.transactionId)}`);
 });
+
+router.post(
+  '/webhook',
+  asyncHandler(async (req, res) => {
+    const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
+    if (!webhookSecret) throw new HttpError(503, 'Stripe webhook verification is not configured.');
+    if (!Buffer.isBuffer(req.body)) throw new HttpError(400, 'Expected the raw Stripe webhook request body.');
+
+    const stripeClient = stripe();
+    const signature = req.get('stripe-signature');
+    let event;
+    try {
+      event = stripeClient.webhooks.constructEvent(req.body, signature, webhookSecret);
+    } catch {
+      return res.status(400).json({ message: 'Invalid Stripe webhook signature.' });
+    }
+
+    const secretKey = process.env.STRIPE_SECRET_KEY;
+    const isLiveKey = /^(sk|rk)_live_/.test(secretKey);
+    const isTestKey = /^(sk|rk)_test_/.test(secretKey);
+    if ((!isLiveKey && !isTestKey) || event.livemode !== isLiveKey) return res.sendStatus(200);
+
+    if (!['checkout.session.completed', 'checkout.session.async_payment_succeeded'].includes(event.type)) {
+      return res.sendStatus(200);
+    }
+
+    const eventSession = event.data?.object;
+    if (!eventSession?.id) return res.sendStatus(200);
+
+    const transactionId = eventSession.client_reference_id || eventSession.metadata?.transactionId;
+    const payment = await Payment.findOne({
+      gateway: 'Stripe',
+      $or: [
+        { gatewaySessionId: eventSession.id },
+        ...(transactionId ? [{ transactionId }] : []),
+      ],
+    });
+    if (!payment) return res.sendStatus(200);
+
+    const session = await stripeClient.checkout.sessions.retrieve(eventSession.id);
+    if (session.status !== 'complete' || session.payment_status !== 'paid') return res.sendStatus(200);
+
+    if (!payment.gatewaySessionId) {
+      const sessionMatchesPayment = session.client_reference_id === payment.transactionId
+        && session.metadata?.transactionId === payment.transactionId
+        && session.metadata?.appointmentId === String(payment.appointment)
+        && session.currency === 'bdt'
+        && session.amount_total === Math.round(Number(payment.amount) * 100);
+      if (!sessionMatchesPayment) return res.sendStatus(200);
+      payment.gatewaySessionId = session.id;
+      await payment.save();
+    }
+
+    if (!isVerifiedPaidSession(payment, session)) return res.sendStatus(200);
+
+    const result = await confirm(payment.transactionId, session.id);
+    if (!result.ok && !['slot_taken', 'already_paid'].includes(result.reason)) {
+      throw new HttpError(500, 'Stripe payment could not be reconciled.');
+    }
+    return res.sendStatus(200);
+  })
+);
 
 router.all('/success', success);
 router.all(
   '/fail',
   asyncHandler(async (req, res) => {
     const tranId = pick(req, 'tran_id');
-    if (tranId) await failPayment(tranId, 'Failed', 'Payment failed at gateway');
-    res.redirect(`${CLIENT()}/payment/fail?tran_id=${tranId || ''}`);
+    if (tranId) {
+      const payment = await Payment.findOne({ transactionId: tranId });
+      if (payment && payment.gateway !== 'Stripe') await failPayment(tranId, 'Failed', 'Payment failed at gateway');
+    }
+    res.redirect(`${CLIENT()}/payment/fail?tran_id=${encodeURIComponent(tranId || '')}`);
   })
 );
 router.all(
   '/cancel',
   asyncHandler(async (req, res) => {
     const tranId = pick(req, 'tran_id');
-    if (tranId) await failPayment(tranId, 'Cancelled', 'Cancelled by patient');
-    res.redirect(`${CLIENT()}/payment/cancel?tran_id=${tranId || ''}`);
+    if (tranId) {
+      const payment = await Payment.findOne({ transactionId: tranId });
+      if (payment && payment.gateway !== 'Stripe') await failPayment(tranId, 'Cancelled', 'Cancelled by patient');
+    }
+    res.redirect(`${CLIENT()}/payment/cancel?tran_id=${encodeURIComponent(tranId || '')}`);
   })
 );
 router.post(
