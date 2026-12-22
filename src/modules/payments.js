@@ -6,6 +6,7 @@ const asyncHandler = require('../utils/asyncHandler');
 const { HttpError } = require('../utils/http');
 const { verifyToken, requireRole } = require('../middleware/auth');
 const Stripe = require('stripe');
+const crypto = require('crypto');
 const { normalizeBaseUrl } = require('../utils/url');
 
 const CLIENT = () => normalizeBaseUrl(process.env.CLIENT_URL, 'https://mednexa-client.vercel.app');
@@ -134,29 +135,34 @@ router.post(
       }
     }
 
-    const session = await stripe().checkout.sessions.create(
-      {
-        mode: 'payment',
-        allowed_payment_method_types: ['card'],
-        line_items: [{
-          quantity: 1,
-          price_data: {
-            currency: 'bdt',
-            unit_amount: amountInMinorUnits,
-            product_data: { name: 'Medical consultation' },
-          },
-        }],
-        customer_email: req.user.email,
-        client_reference_id: payment.transactionId,
-        metadata: {
-          transactionId: payment.transactionId,
-          appointmentId: String(appt._id),
+    const sessionParams = {
+      mode: 'payment',
+      allowed_payment_method_types: ['card'],
+      line_items: [{
+        quantity: 1,
+        price_data: {
+          currency: 'bdt',
+          unit_amount: amountInMinorUnits,
+          product_data: { name: 'Medical consultation' },
         },
-        success_url: `${SERVER()}/api/payments/success?session_id={CHECKOUT_SESSION_ID}`,
-        cancel_url: `${SERVER()}/api/payments/cancel?tran_id=${encodeURIComponent(payment.transactionId)}`,
+      }],
+      customer_email: req.user.email,
+      client_reference_id: payment.transactionId,
+      metadata: {
+        transactionId: payment.transactionId,
+        appointmentId: String(appt._id),
       },
-      { idempotencyKey: `appointment-checkout-${payment.transactionId}` }
-    );
+      success_url: `${SERVER()}/api/payments/success?session_id={CHECKOUT_SESSION_ID}`,
+      cancel_url: `${SERVER()}/api/payments/cancel?tran_id=${encodeURIComponent(payment.transactionId)}`,
+    };
+    const paramsHash = crypto
+      .createHash('sha256')
+      .update(JSON.stringify(sessionParams))
+      .digest('hex')
+      .slice(0, 12);
+    const session = await stripe().checkout.sessions.create(sessionParams, {
+      idempotencyKey: `appointment-checkout-${payment.transactionId}-${paramsHash}`,
+    });
 
     if (!session.url) throw new HttpError(502, 'Stripe did not return a checkout URL. Please try again.');
     payment.gatewaySessionId = session.id;
