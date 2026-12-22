@@ -256,6 +256,68 @@ const success = asyncHandler(async (req, res) => {
   res.redirect(`${CLIENT()}/payment/success?tran_id=${encodeURIComponent(payment.transactionId)}`);
 });
 
+router.post(
+  '/webhook',
+  asyncHandler(async (req, res) => {
+    const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
+    if (!webhookSecret) throw new HttpError(503, 'Stripe webhook verification is not configured.');
+    if (!Buffer.isBuffer(req.body)) throw new HttpError(400, 'Expected the raw Stripe webhook request body.');
+
+    const stripeClient = stripe();
+    const signature = req.get('stripe-signature');
+    let event;
+    try {
+      event = stripeClient.webhooks.constructEvent(req.body, signature, webhookSecret);
+    } catch {
+      return res.status(400).json({ message: 'Invalid Stripe webhook signature.' });
+    }
+
+    const secretKey = process.env.STRIPE_SECRET_KEY;
+    const isLiveKey = /^(sk|rk)_live_/.test(secretKey);
+    const isTestKey = /^(sk|rk)_test_/.test(secretKey);
+    if ((!isLiveKey && !isTestKey) || event.livemode !== isLiveKey) return res.sendStatus(200);
+
+    if (!['checkout.session.completed', 'checkout.session.async_payment_succeeded'].includes(event.type)) {
+      return res.sendStatus(200);
+    }
+
+    const eventSession = event.data?.object;
+    if (!eventSession?.id) return res.sendStatus(200);
+
+    const transactionId = eventSession.client_reference_id || eventSession.metadata?.transactionId;
+    const payment = await Payment.findOne({
+      gateway: 'Stripe',
+      $or: [
+        { gatewaySessionId: eventSession.id },
+        ...(transactionId ? [{ transactionId }] : []),
+      ],
+    });
+    if (!payment) return res.sendStatus(200);
+
+    const session = await stripeClient.checkout.sessions.retrieve(eventSession.id);
+    if (session.status !== 'complete' || session.payment_status !== 'paid') return res.sendStatus(200);
+
+    if (!payment.gatewaySessionId) {
+      const sessionMatchesPayment = session.client_reference_id === payment.transactionId
+        && session.metadata?.transactionId === payment.transactionId
+        && session.metadata?.appointmentId === String(payment.appointment)
+        && session.currency === 'bdt'
+        && session.amount_total === Math.round(Number(payment.amount) * 100);
+      if (!sessionMatchesPayment) return res.sendStatus(200);
+      payment.gatewaySessionId = session.id;
+      await payment.save();
+    }
+
+    if (!isVerifiedPaidSession(payment, session)) return res.sendStatus(200);
+
+    const result = await confirm(payment.transactionId, session.id);
+    if (!result.ok && !['slot_taken', 'already_paid'].includes(result.reason)) {
+      throw new HttpError(500, 'Stripe payment could not be reconciled.');
+    }
+    return res.sendStatus(200);
+  })
+);
+
 router.all('/success', success);
 router.all(
   '/fail',
