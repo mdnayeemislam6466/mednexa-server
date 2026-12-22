@@ -2,7 +2,7 @@
 
 REST API for **MEDNEXA**, a role-based telehealth and specialist booking platform. Patients find verified doctors, book guaranteed slots, pay through SSLCommerz and use an AI triage assistant. Doctors manage schedules, queues, prescriptions and earnings. Admins verify doctors and audit the platform.
 
-- **Live API:** https://mednexa-api.vercel.app *(update after deploying)*
+- **Live API:** *(update after deploying)*
 - **Client repository:** https://mednexa-client.vercel.app/
 
 ## Test credentials
