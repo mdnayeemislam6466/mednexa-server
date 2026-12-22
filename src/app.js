@@ -3,12 +3,15 @@ const cors = require('cors');
 const helmet = require('helmet');
 const morgan = require('morgan');
 const { notFound, errorHandler } = require('./middleware/error');
+const { normalizeBaseUrl } = require('./utils/url');
 
 const app = express();
 
-const allowed = [process.env.CLIENT_URL, 'http://localhost:3000', ...(process.env.CORS_ORIGINS || '').split(',')]
-  .map((s) => (s || '').trim().replace(/\/$/, ''))
-  .filter(Boolean);
+const allowed = [
+  process.env.CLIENT_URL,
+  'http://localhost:3000',
+  ...(process.env.CORS_ORIGINS || '').split(','),
+].map((origin) => normalizeBaseUrl(origin)).filter(Boolean);
 
 app.use(helmet());
 app.use(
