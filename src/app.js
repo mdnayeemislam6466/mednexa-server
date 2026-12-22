@@ -42,6 +42,7 @@ app.use('/api/admin', require('./modules/admin'));
 app.use('/api/ai', require('./modules/ai'));
 app.use('/api/wishlist', require('./modules/wishlist'));
 app.use('/api/contact', require('./modules/contact'));
+app.use('/api/setup', require('./modules/setup'));
 
 app.use(notFound);
 app.use(errorHandler);

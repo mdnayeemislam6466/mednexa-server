@@ -1,22 +1,23 @@
 # MEDNEXA Server
 
-REST API for **MEDNEXA**, a role-based telehealth and specialist booking platform. Patients find verified doctors, book guaranteed slots, pay through SSLCommerz and use an AI triage assistant. Doctors manage schedules, queues, prescriptions and earnings. Admins verify doctors and audit the platform.
+REST API for **MEDNEXA**, a role-based telehealth and specialist booking platform. Patients find verified doctors, book guaranteed slots, pay securely and use an AI triage assistant. Doctors manage schedules, queues, prescriptions and earnings. Admins verify doctors and audit the platform.
 
-- **Live site:** https://caresync-health.vercel.app
-- **Live API:** https://mednexa-api.vercel.app *(update after deploying)*
-- **Client repository:** add your client repo link here
+- **Live site:** https://mednexa-client.vercel.app
+- **Live API:** https://mednexa-server.vercel.app
+- **Client repository:** https://github.com/mdnayeemislam6466/mednexa-client
+- **Server repository:** https://github.com/mdnayeemislam6466/mednexa-server
 
 ## Test credentials
 
 | Role | Email | Password |
 | --- | --- | --- |
-| Admin | admin@mednexa.com | Admin@1234 |
-| Doctor / Operator | doctor@mednexa.com | Doctor@1234 |
-| Patient | patient@mednexa.com | Patient@1234 |
+| Admin | admin@mednexa.com | MednexaAdmin@2026 |
+| Doctor / Operator | doctor@mednexa.com | MednexaDoctor@2026 |
+| Patient | patient@mednexa.com | MednexaPatient@2026 |
 
 ## Tech stack
 
-Node.js, Express 4, MongoDB Atlas (Mongoose), JWT, bcryptjs, Stripe Checkout, Anthropic SDK (AI assistant), Google Auth Library.
+Node.js, Express 4, MongoDB Atlas (Mongoose), JWT, bcryptjs, Stripe Checkout (with SSLCommerz sandbox callbacks), Anthropic SDK (AI assistant), Google Auth Library.
 
 ## Local setup
 
