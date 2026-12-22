@@ -14,6 +14,17 @@ const stripe = () => {
   if (!process.env.STRIPE_SECRET_KEY) throw new HttpError(500, 'Stripe is not configured.');
   return new Stripe(process.env.STRIPE_SECRET_KEY);
 };
+const isVerifiedPaidSession = (payment, session) => Boolean(
+  session
+    && session.id === payment.gatewaySessionId
+    && session.status === 'complete'
+    && session.payment_status === 'paid'
+    && session.client_reference_id === payment.transactionId
+    && session.metadata?.transactionId === payment.transactionId
+    && session.metadata?.appointmentId === String(payment.appointment)
+    && session.currency === 'bdt'
+    && session.amount_total === Math.round(Number(payment.amount) * 100)
+);
 const gateway = () => {
   const SSLCommerzPayment = require('sslcommerz-lts');
   return new SSLCommerzPayment(
@@ -70,7 +81,20 @@ router.post(
         return res.json({ url: existingSession.url });
       }
       if (existingSession.status === 'complete') {
-        throw new HttpError(409, 'Payment is still processing. Please check your appointment before trying again.');
+        if (isVerifiedPaidSession(payment, existingSession)) {
+          const result = await confirm(payment.transactionId, existingSession.id);
+          if (!result.ok) {
+            throw new HttpError(409, 'Payment was received but the appointment could not be confirmed. Please contact support.');
+          }
+          return res.json({
+            url: `${SERVER()}/api/payments/success?session_id=${encodeURIComponent(existingSession.id)}`,
+            recovered: true,
+          });
+        }
+        const message = existingSession.payment_status === 'unpaid'
+          ? 'Payment is still processing. Please check your appointment before trying again.'
+          : 'The completed payment could not be verified. Please contact support.';
+        throw new HttpError(409, message);
       }
       payment.status = 'Cancelled';
       payment.note = 'Checkout session expired';
@@ -210,16 +234,7 @@ const success = asyncHandler(async (req, res) => {
 
   if (!demo && payment.gateway === 'Stripe') {
     const session = sessionId ? await stripe().checkout.sessions.retrieve(sessionId) : null;
-    const valid = session
-      && session.id === payment.gatewaySessionId
-      && session.status === 'complete'
-      && session.payment_status === 'paid'
-      && session.client_reference_id === payment.transactionId
-      && session.metadata?.transactionId === payment.transactionId
-      && session.metadata?.appointmentId === String(payment.appointment)
-      && session.currency === 'bdt'
-      && session.amount_total === Math.round(Number(payment.amount) * 100);
-    if (!valid) {
+    if (!isVerifiedPaidSession(payment, session)) {
       return res.redirect(`${CLIENT()}/payment/fail?tran_id=${encodeURIComponent(payment.transactionId)}`);
     }
     const result = await confirm(payment.transactionId, session.id);
