@@ -80,7 +80,13 @@ router.post(
 
     if (!payment) {
       const tranId = `CS${Date.now()}${Math.floor(Math.random() * 1000)}`;
-      payment = await Payment.create({
+      const filter = {
+        appointment: appt._id,
+        patient: req.user._id,
+        gateway: 'Stripe',
+        status: 'Unpaid',
+      };
+      const fields = {
         appointment: appt._id,
         patient: req.user._id,
         doctor: appt.doctor,
@@ -88,7 +94,19 @@ router.post(
         transactionId: tranId,
         bookingRef: `BK-${String(appt._id).slice(-6).toUpperCase()}`,
         gateway: 'Stripe',
-      });
+      };
+
+      try {
+        payment = await Payment.findOneAndUpdate(
+          filter,
+          { $setOnInsert: fields },
+          { upsert: true, new: true, setDefaultsOnInsert: true }
+        );
+      } catch (error) {
+        if (error.code !== 11000) throw error;
+        payment = await Payment.findOne(filter);
+        if (!payment) throw error;
+      }
     }
 
     const session = await stripe().checkout.sessions.create(
@@ -138,6 +156,14 @@ async function confirm(tranId, valId) {
   if (payment.status === 'Paid') return { ok: true, payment };
 
   const appt = await Appointment.findById(payment.appointment);
+  if (!appt) return { ok: false, reason: 'appointment_not_found' };
+  if (appt.paymentStatus === 'Paid' && appt.transactionId !== tranId) {
+    payment.status = 'Failed';
+    payment.note = 'Appointment already paid under another transaction; refund required';
+    await payment.save();
+    return { ok: false, reason: 'already_paid' };
+  }
+
   const taken = await Appointment.exists({
     _id: { $ne: appt._id }, doctor: appt.doctor, date: appt.date, startTime: appt.startTime, holdsSlot: true,
   });
