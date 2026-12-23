@@ -7,6 +7,13 @@ const { verifyToken, requireRole, requireApprovedDoctor } = require('../middlewa
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const OBJECT_ID = /^[\da-f]{24}$/i;
+
+function isCalendarDate(value) {
+  if (typeof value !== 'string' || !DATE.test(value)) return false;
+  const date = new Date(`${value}T00:00:00.000Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
 
 async function assertValid(body, doctorId, ignoreId) {
   const { date, startTime, endTime, fee, mode } = body;
@@ -27,6 +34,11 @@ async function assertValid(body, doctorId, ignoreId) {
 router.get(
   '/doctor/:doctorId',
   asyncHandler(async (req, res) => {
+    if (!OBJECT_ID.test(req.params.doctorId)) throw new HttpError(400, 'Provide a valid doctor ID.');
+    if (req.query.date !== undefined && !isCalendarDate(req.query.date)) {
+      throw new HttpError(400, 'Provide a valid date in YYYY-MM-DD format.');
+    }
+
     const today = new Date().toISOString().slice(0, 10);
     const filter = { doctor: req.params.doctorId, isBooked: false, date: { $gte: req.query.date || today } };
     if (req.query.date) filter.date = req.query.date;
